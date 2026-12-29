@@ -5,6 +5,9 @@
 
 namespace services::adsb {
 
+/** Which symbol to draw, from the feed's emitter category. */
+enum class AircraftKind : uint8_t { kJet, kLight, kHelicopter };
+
 struct Aircraft {
   float lat;
   float lon;
@@ -18,6 +21,7 @@ struct Aircraft {
   char callsign[9];
   char type[5];
   char alt[12];
+  AircraftKind kind;
 };
 
 constexpr size_t kMaxAircraft = 64;

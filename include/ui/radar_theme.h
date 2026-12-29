@@ -16,8 +16,8 @@ constexpr int kCardinalNorthOffsetY = -1;
 /** S: offset from bottom edge (bottom_center, positive = down). */
 constexpr int kCardinalSouthOffsetY = 3;
 
-/** Gap between scale label right edge and outer ring on the east spoke (px). */
-constexpr int kScaleGapFromOuterRing = 6;
+/** Range label bottom edge, measured up from the screen bottom (px). */
+constexpr int kScaleBottomInsetPx = 18;
 
 /** Target cap height (px) for N/S/E/W. */
 constexpr int kCardinalLabelHeightPx = 14;

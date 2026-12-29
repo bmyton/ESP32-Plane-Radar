@@ -239,6 +239,17 @@ void fillTagFields(Aircraft* ac, const JsonObject& plane) {
 
   copyJsonStringTrimmed(plane, "t", ac->type, sizeof(ac->type));
   formatAltitudeTag(plane, ac->alt, sizeof(ac->alt));
+
+  // A1 = light, B1 = glider, B4 = ultralight, A7 = rotorcraft.
+  char category[3];
+  copyJsonStringTrimmed(plane, "category", category, sizeof(category));
+  ac->kind = AircraftKind::kJet;
+  if (strcmp(category, "A7") == 0) {
+    ac->kind = AircraftKind::kHelicopter;
+  } else if (strcmp(category, "A1") == 0 || strcmp(category, "B1") == 0 ||
+             strcmp(category, "B4") == 0) {
+    ac->kind = AircraftKind::kLight;
+  }
 }
 
 }  // namespace
