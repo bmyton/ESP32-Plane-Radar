@@ -1,12 +1,13 @@
 #pragma once
 
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 
 namespace services::adsb {
 
 /** Which symbol to draw, from the feed's emitter category. */
-enum class AircraftKind : uint8_t { kJet, kLight, kHelicopter };
+enum class AircraftKind : uint8_t { kJet, kHeavy, kLight, kHelicopter };
 
 struct Aircraft {
   float lat;
@@ -20,11 +21,13 @@ struct Aircraft {
   uint32_t pos_age_ms;
   char callsign[9];
   char type[5];
-  char alt[12];
+  /** Altitude in feet, or kAltUnknown. */
+  int32_t alt_ft;
   AircraftKind kind;
 };
 
 constexpr size_t kMaxAircraft = 64;
+constexpr int32_t kAltUnknown = INT32_MIN;
 
 /** Create the internal lock. Call once before any fetch/snapshot. */
 void init();

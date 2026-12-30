@@ -27,7 +27,6 @@ uint16_t kColorCenter = 0xFFFF;
 uint16_t kColorAircraft = 0x001F;
 uint16_t kColorTrackVector = 0xFFFF;
 uint16_t kColorTagType = 0x5DFF;
-uint16_t kColorTagAltitude = 0xFFE0;
 uint16_t kColorRunway = 0x4D5F;
 uint16_t kColorRunwayLabel = 0x7DFF;
 
@@ -191,8 +190,6 @@ void initPalette() {
       tft.color565(radar::kTrackR, radar::kTrackG, radar::kTrackB);
   radar::kColorTagType =
       tft.color565(radar::kTagTypeR, radar::kTagTypeG, radar::kTagTypeB);
-  radar::kColorTagAltitude =
-      tft.color565(radar::kTagAltR, radar::kTagAltG, radar::kTagAltB);
   radar::kColorRunway =
       tft.color565(radar::kRunwayR, radar::kRunwayG, radar::kRunwayB);
   radar::kColorRunwayLabel = tft.color565(radar::kRunwayLabelR, radar::kRunwayLabelG,
@@ -297,9 +294,22 @@ bool beyondRingEdgeDotFromLatLon(float lat, float lon, int* out_x, int* out_y) {
   return true;
 }
 
-void drawBeyondRingDot(int x, int y) {
-  s_draw->fillSmoothCircle(x, y, radar::kBeyondRingDotRadiusPx,
-                           radar::kColorAircraft);
+/** White when the altitude is unknown, so it can't pass for a low plane. */
+uint16_t altitudeColor(int32_t alt_ft) {
+  if (alt_ft == services::adsb::kAltUnknown) {
+    return radar::kColorLabel;
+  }
+  const radar::AltBand* band = radar::kAltBands;
+  while (alt_ft >= band->top_ft && band->top_ft != INT32_MAX) {
+    ++band;
+  }
+  // The BGR panel shows red and blue swapped, so swap them here.
+  return config::kDisplayRgbOrder ? tft.color565(band->b, band->g, band->r)
+                                  : tft.color565(band->r, band->g, band->b);
+}
+
+void drawBeyondRingDot(int x, int y, uint16_t color) {
+  s_draw->fillSmoothCircle(x, y, radar::kBeyondRingDotRadiusPx, color);
 }
 
 /** Symbol shapes as triangles, nose up, pixels from the aircraft position. */
@@ -327,11 +337,14 @@ void drawAircraftIcon(int cx, int cy, float heading_deg,
   const float rad = heading_deg * kDegToRad;
   const float s = sinf(rad);
   const float c = cosf(rad);
+  // Heavies are the airliner shape drawn larger.
+  const float k =
+      kind == services::adsb::AircraftKind::kHeavy ? 1.3f : 1.0f;
   const auto rx = [&](int x, int y) {
-    return cx + static_cast<int>(lroundf(x * c - y * s));
+    return cx + static_cast<int>(lroundf((x * c - y * s) * k));
   };
   const auto ry = [&](int x, int y) {
-    return cy + static_cast<int>(lroundf(x * s + y * c));
+    return cy + static_cast<int>(lroundf((x * s + y * c) * k));
   };
 
   if (kind == services::adsb::AircraftKind::kHelicopter) {
@@ -378,12 +391,6 @@ int measureTagBlockWidth(const services::adsb::Aircraft& plane) {
       max_w = w;
     }
   }
-  if (plane.alt[0] != '\0') {
-    const int w = s_draw->textWidth(plane.alt);
-    if (w > max_w) {
-      max_w = w;
-    }
-  }
   return max_w;
 }
 
@@ -392,7 +399,7 @@ struct Box {
   int x, y, w, h;
 };
 
-constexpr int kIconHalfPx = 8;
+constexpr int kIconHalfPx = 10;
 Box s_taken[services::adsb::kMaxAircraft * 2];
 size_t s_taken_count = 0;
 
@@ -430,7 +437,7 @@ bool isFree(const Box& b) {
 }
 
 /**
- * Label a plane only where it won't cover another label or symbol: all three
+ * Label a plane only where it won't cover another label or symbol: both
  * lines if they fit, else the callsign alone, else nothing. The side facing
  * the screen centre is tried first.
  */
@@ -442,8 +449,8 @@ void drawAircraftTag(int x, int y, const services::adsb::Aircraft& plane) {
   const int gap = kIconHalfPx + radar::kAircraftLabelGapPx + 1;
   const bool right_first = x < radar::kCenterX;
 
-  for (int lines : {3, 1}) {
-    const int w = lines == 3 ? measureTagBlockWidth(plane)
+  for (int lines : {2, 1}) {
+    const int w = lines == 2 ? measureTagBlockWidth(plane)
                              : s_draw->textWidth(plane.callsign);
     if (w <= 0) {
       continue;
@@ -462,11 +469,9 @@ void drawAircraftTag(int x, int y, const services::adsb::Aircraft& plane) {
       const int anchor_x = right ? box.x : box.x + box.w;
       s_draw->setTextColor(radar::kColorLabel);
       s_draw->drawString(plane.callsign, anchor_x, top);
-      if (lines == 3) {
+      if (lines == 2) {
         s_draw->setTextColor(radar::kColorTagType);
         s_draw->drawString(plane.type, anchor_x, top + line_h);
-        s_draw->setTextColor(radar::kColorTagAltitude);
-        s_draw->drawString(plane.alt, anchor_x, top + line_h * 2);
       }
       return;
     }
@@ -484,6 +489,7 @@ struct BeyondDotDrawItem {
   int x = 0;
   int y = 0;
   int dist_sq = 0;
+  uint16_t color = 0;
 };
 
 void sortDrawItemsFarFirst(AircraftDrawItem* items, size_t count) {
@@ -555,12 +561,13 @@ void drawAircraft() {
     dots[dot_count].x = dot_x;
     dots[dot_count].y = dot_y;
     dots[dot_count].dist_sq = distSqFromCenter(dot_x, dot_y);
+    dots[dot_count].color = altitudeColor(planes[i].alt_ft);
     ++dot_count;
   }
 
   sortBeyondDotsFarFirst(dots, dot_count);
   for (size_t d = 0; d < dot_count; ++d) {
-    drawBeyondRingDot(dots[d].x, dots[d].y);
+    drawBeyondRingDot(dots[d].x, dots[d].y, dots[d].color);
   }
 
   sortDrawItemsFarFirst(items, draw_count);
@@ -569,7 +576,7 @@ void drawAircraft() {
     const int x = items[d].x;
     const int y = items[d].y;
     drawAircraftIcon(x, y, planes[i].nose_deg, planes[i].kind,
-                     radar::kColorAircraft);
+                     altitudeColor(planes[i].alt_ft));
   }
   s_taken_count = 0;
   for (size_t d = 0; d < draw_count; ++d) {

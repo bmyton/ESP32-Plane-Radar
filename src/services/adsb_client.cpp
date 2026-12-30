@@ -209,26 +209,25 @@ void copyJsonStringTrimmed(const JsonObject& obj, const char* key, char* out,
   out[n] = '\0';
 }
 
-void formatAltitudeTag(const JsonObject& plane, char* out, size_t out_len) {
-  out[0] = '\0';
-  if (out_len == 0) {
-    return;
-  }
-
-  if (plane["alt_baro"].is<const char*>()) {
-    const char* s = plane["alt_baro"].as<const char*>();
-    if (strcmp(s, "ground") == 0) {
-      strncpy(out, "GND", out_len - 1);
-      out[out_len - 1] = '\0';
-      return;
-    }
-  }
-
+int32_t readAltitudeFt(const JsonObject& plane) {
   float alt = 0.0f;
   if (readJsonFloat(plane, "alt_baro", &alt) ||
       readJsonFloat(plane, "alt_geom", &alt)) {
-    snprintf(out, out_len, "%d ft", static_cast<int>(lroundf(alt)));
+    return static_cast<int32_t>(lroundf(alt));
   }
+  return isOnGround(plane) ? 0 : kAltUnknown;
+}
+
+/** Common types the category alone would get wrong (it is often missing). */
+bool isPropType(const char* type) {
+  for (const char* prop : {"C150", "C152", "C172", "C182", "C206", "C208", "P28A",
+                           "SR20", "SR22", "BE36", "PC12", "DA40", "DH8A", "DH8B",
+                           "DH8C", "DH8D", "AT72", "AT76"}) {
+    if (strcmp(type, prop) == 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void fillTagFields(Aircraft* ac, const JsonObject& plane) {
@@ -238,16 +237,18 @@ void fillTagFields(Aircraft* ac, const JsonObject& plane) {
   }
 
   copyJsonStringTrimmed(plane, "t", ac->type, sizeof(ac->type));
-  formatAltitudeTag(plane, ac->alt, sizeof(ac->alt));
+  ac->alt_ft = readAltitudeFt(plane);
 
-  // A1 = light, B1 = glider, B4 = ultralight, A7 = rotorcraft.
+  // A1 = light, A5 = heavy, B1 = glider, B4 = ultralight, A7 = rotorcraft.
   char category[3];
   copyJsonStringTrimmed(plane, "category", category, sizeof(category));
   ac->kind = AircraftKind::kJet;
   if (strcmp(category, "A7") == 0) {
     ac->kind = AircraftKind::kHelicopter;
+  } else if (strcmp(category, "A5") == 0) {
+    ac->kind = AircraftKind::kHeavy;
   } else if (strcmp(category, "A1") == 0 || strcmp(category, "B1") == 0 ||
-             strcmp(category, "B4") == 0) {
+             strcmp(category, "B4") == 0 || isPropType(ac->type)) {
     ac->kind = AircraftKind::kLight;
   }
 }

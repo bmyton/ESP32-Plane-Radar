@@ -1,5 +1,6 @@
 #pragma once
 
+#include <climits>
 #include <cstdint>
 
 namespace ui::radar {
@@ -78,9 +79,20 @@ constexpr uint8_t kTrackB = 255;
 constexpr uint8_t kTagTypeR = 255;
 constexpr uint8_t kTagTypeG = 200;
 constexpr uint8_t kTagTypeB = 0;
-constexpr uint8_t kTagAltR = 90;
-constexpr uint8_t kTagAltG = 200;
-constexpr uint8_t kTagAltB = 255;
+/** Plane colour by altitude: each band covers heights below its top_ft.
+ *  Bands and colours follow github.com/GrimmNorth/plane-radar (MIT). */
+struct AltBand {
+  int32_t top_ft;
+  uint8_t r, g, b;
+};
+constexpr AltBand kAltBands[] = {
+    {1000, 255, 122, 42},        // orange
+    {5000, 255, 176, 32},        // amber
+    {10000, 240, 224, 80},       // yellow
+    {20000, 50, 210, 106},       // green
+    {30000, 90, 200, 255},       // sky blue
+    {INT32_MAX, 180, 140, 255},  // violet
+};
 constexpr uint8_t kRunwayR = 56;
 constexpr uint8_t kRunwayG = 150;
 constexpr uint8_t kRunwayB = 170;
@@ -96,7 +108,6 @@ extern uint16_t kColorCenter;
 extern uint16_t kColorAircraft;
 extern uint16_t kColorTrackVector;
 extern uint16_t kColorTagType;
-extern uint16_t kColorTagAltitude;
 extern uint16_t kColorRunway;
 extern uint16_t kColorRunwayLabel;
 
