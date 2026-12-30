@@ -12,6 +12,7 @@
 #include "hardware/display_font.h"
 #include "services/adsb_client.h"
 #include "services/radar_location.h"
+#include "services/route_lookup.h"
 #include "ui/radar_range.h"
 #include "ui/radar_theme.h"
 #include "ui/runway_overlay.h"
@@ -376,24 +377,6 @@ void applyTagStyle() {
   }
 }
 
-int measureTagBlockWidth(const services::adsb::Aircraft& plane) {
-  applyTagStyle();
-  int max_w = 0;
-  if (plane.callsign[0] != '\0') {
-    const int w = s_draw->textWidth(plane.callsign);
-    if (w > max_w) {
-      max_w = w;
-    }
-  }
-  if (plane.type[0] != '\0') {
-    const int w = s_draw->textWidth(plane.type);
-    if (w > max_w) {
-      max_w = w;
-    }
-  }
-  return max_w;
-}
-
 /** Screen area already taken by a symbol or a label. */
 struct Box {
   int x, y, w, h;
@@ -436,46 +419,69 @@ bool isFree(const Box& b) {
   return true;
 }
 
+struct TagLine {
+  const char* text;
+  uint16_t color;
+};
+
+/** Draw the lines beside the plane if they fit; the centre-facing side first. */
+bool placeTag(int x, int y, const TagLine* lines, int count) {
+  const int line_h = s_draw->fontHeight();
+  const int gap = kIconHalfPx + radar::kAircraftLabelGapPx + 1;
+  const bool right_first = x < radar::kCenterX;
+  int w = 0;
+  for (int i = 0; i < count; ++i) {
+    w = std::max(w, static_cast<int>(s_draw->textWidth(lines[i].text)));
+  }
+  if (w <= 0) {
+    return false;
+  }
+  const int h = line_h * count;
+  for (bool right : {right_first, !right_first}) {
+    Box box = {right ? x + gap : x - gap - w, y - h / 2, w, h};
+    if (!fitOnScreen(&box, y) || !isFree(box)) {
+      continue;
+    }
+    s_taken[s_taken_count++] = box;
+    s_draw->setTextDatum(right ? textdatum_t::top_left
+                               : textdatum_t::top_right);
+    for (int i = 0; i < count; ++i) {
+      s_draw->setTextColor(lines[i].color);
+      s_draw->drawString(lines[i].text, right ? box.x : box.x + box.w,
+                         box.y + line_h * i);
+    }
+    return true;
+  }
+  return false;
+}
+
 /**
- * Label a plane only where it won't cover another label or symbol: both
- * lines if they fit, else the callsign alone, else nothing. The side facing
- * the screen centre is tried first.
+ * Label a plane only where it won't cover another label or symbol: callsign,
+ * route and type if they fit, else fewer lines, else nothing.
  */
 void drawAircraftTag(int x, int y, const services::adsb::Aircraft& plane) {
   initTagLabelMetrics();
   applyTagStyle();
 
-  const int line_h = s_draw->fontHeight();
-  const int gap = kIconHalfPx + radar::kAircraftLabelGapPx + 1;
-  const bool right_first = x < radar::kCenterX;
+  char route[10] = "";
+  const bool has_route = services::routes::routeFor(
+      plane.callsign, plane.lat, plane.lon, plane.track_deg, route,
+      sizeof(route));
 
-  for (int lines : {2, 1}) {
-    const int w = lines == 2 ? measureTagBlockWidth(plane)
-                             : s_draw->textWidth(plane.callsign);
-    if (w <= 0) {
-      continue;
+  const TagLine callsign = {plane.callsign, radar::kColorLabel};
+  const TagLine type = {plane.type, radar::kColorTagType};
+  if (has_route) {
+    const TagLine all[] = {callsign, {route, radar::kColorTagType}, type};
+    if (placeTag(x, y, all, 3) || placeTag(x, y, all, 2)) {
+      return;
     }
-    const int h = line_h * lines;
-    for (bool right : {right_first, !right_first}) {
-      Box box = {right ? x + gap : x - gap - w, y - h / 2, w, h};
-      if (!fitOnScreen(&box, y) || !isFree(box)) {
-        continue;
-      }
-      const int top = box.y;
-      s_taken[s_taken_count++] = box;
-
-      s_draw->setTextDatum(right ? textdatum_t::top_left
-                                 : textdatum_t::top_right);
-      const int anchor_x = right ? box.x : box.x + box.w;
-      s_draw->setTextColor(radar::kColorLabel);
-      s_draw->drawString(plane.callsign, anchor_x, top);
-      if (lines == 2) {
-        s_draw->setTextColor(radar::kColorTagType);
-        s_draw->drawString(plane.type, anchor_x, top + line_h);
-      }
+  } else {
+    const TagLine two[] = {callsign, type};
+    if (placeTag(x, y, two, 2)) {
       return;
     }
   }
+  placeTag(x, y, &callsign, 1);
 }
 
 struct AircraftDrawItem {
